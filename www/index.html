@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>الهروب من لحماز - 1996</title>
+  <style>
+    html, body { margin:0; padding:0; width:100%; height:100%; background:#070709; color:#e6e1d6; font-family:Tahoma, Arial, sans-serif; overflow:hidden; }
+    .crt { position:fixed; inset:0; pointer-events:none; background:repeating-linear-gradient(to bottom, rgba(255,255,255,0.03) 0 2px, transparent 2px 4px); z-index:20; }
+    .screen { position:relative; z-index:2; height:100%; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:20px; text-align:center; background:radial-gradient(circle at center, rgba(90,12,12,0.35), rgba(5,5,7,0.96)); }
+    .panel { max-width:520px; width:100%; border:2px solid #6b1d1d; background:rgba(14,12,15,0.92); padding:24px; box-shadow:0 0 35px rgba(0,0,0,0.9); }
+    h1 { margin:0 0 8px; color:#ff4d4d; letter-spacing:2px; font-size:28px; }
+    .sub { color:#b8b0a0; font-size:13px; margin-bottom:18px; }
+    .row { display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-bottom:14px; }
+    button { background:#2a0d0d; color:#f3ece0; border:1px solid #a83232; padding:10px 18px; cursor:pointer; font-size:14px; }
+    button:hover { background:#591414; }
+    #hud { display:none; position:fixed; inset:0; z-index:5; flex-direction:column; justify-content:space-between; padding:14px; }
+    .hud-top { display:flex; justify-content:space-between; background:rgba(0,0,0,0.65); border:1px solid #444; padding:8px 12px; font-size:13px; }
+    #divider { display:none; position:fixed; inset:0; z-index:15; background:#050505; color:#ff5555; align-items:center; justify-content:center; flex-direction:column; font-size:24px; }
+    #jumpscare { display:none; position:fixed; inset:0; z-index:30; background:#140000; color:#fff; align-items:center; justify-content:center; flex-direction:column; font-size:42px; font-weight:bold; }
+    .pad { display:grid; grid-template-columns:repeat(3,64px); gap:8px; align-self:flex-start; }
+    .pad button { width:64px; height:64px; font-size:18px; }
+  </style>
+</head>
+<body>
+  <div class="crt"></div>
+  <div id="menu" class="screen">
+    <div class="panel">
+      <h1 id="title">الهروب من لحماز</h1>
+      <div class="sub" id="subtitle">المدرسة المهجورة • الطابق 3 ← الطابق 1 • 1996</div>
+      <div class="row">
+        <button onclick="setLang('ar')">العربية</button>
+        <button onclick="setLang('en')">English</button>
+        <button onclick="setLang('fr')">Français</button>
+      </div>
+      <div class="row">
+        <button id="btnStart" onclick="enterQueue()">بدء الهروب</button>
+      </div>
+      <div id="status" class="sub"></div>
+    </div>
+  </div>
+
+  <div id="hud">
+    <div class="hud-top">
+      <span id="floorLbl">الطابق: 3</span>
+      <span id="puzzleLbl">الألغاز: 0/3</span>
+      <span id="distLbl">لحماز: بعيد</span>
+    </div>
+    <div class="pad">
+      <div></div><button onclick="move(0,-1)">▲</button><div></div>
+      <button onclick="move(-1,0)">◀</button><button onclick="interact()">E</button><button onclick="move(1,0)">▶</button>
+      <div></div><button onclick="move(0,1)">▼</button><div></div>
+    </div>
+  </div>
+
+  <div id="divider"><div id="divText">الانتقال بين الطوابق...</div></div>
+  <div id="jumpscare"><div>لحماز أمسك بالشريكة!</div><button onclick="location.reload()">إعادة المحاولة</button></div>
+
+  <script>
+    const AUDIO_SLOTS = {
+      start: ["assets/audio/01_data_select.wav", "01. Data Select.mp3"],
+      ambient: ["assets/audio/02_hill_zone.wav", "02. Hill Zone.mp3"],
+      chase: ["assets/audio/05_death_chase.wav", "05. Death Chase (Drowning).mp3"]
+    };
+    const I18N = {
+      ar: { title: "الهروب من لحماز", sub: "المدرسة المهجورة • الطابق 3 ← الطابق 1 • 1996", start: "بدء الهروب", queue: "قائمة الانتظار: 3... 2... 1...", intro: "الشريكة تدخل المدرسة (انترو إجباري)...", floor: "الطابق", puzzle: "الألغاز", exit: "تم فتح باب الخروج! مبروك الهروب!" },
+      en: { title: "Escape From Lehmaz", sub: "Abandoned School • Floor 3 → Floor 1 • 1996", start: "Start Escape", queue: "Queue: 3... 2... 1...", intro: "Al-Sharika enters the school (mandatory intro)...", floor: "Floor", puzzle: "Puzzles", exit: "Exit unlocked! You escaped!" },
+      fr: { title: "Fuir Lehmaz", sub: "École abandonnée • Étage 3 → Étage 1 • 1996", start: "Commencer", queue: "File d'attente : 3... 2... 1...", intro: "Al-Sharika entre dans l'école (intro obligatoire)...", floor: "Étage", puzzle: "Énigmes", exit: "Sortie ouverte ! Vous êtes sauvé !" }
+    };
+    let lang = "ar", floor = 3, puzzles = 0, steps = 0, activeAudio = null;
+    function playSlot(slot, loop=false) {
+      if (activeAudio) { activeAudio.pause(); activeAudio.currentTime = 0; }
+      const el = new Audio(AUDIO_SLOTS[slot][0]);
+      el.loop = loop;
+      el.play().catch(()=>{});
+      activeAudio = el;
+    }
+    function setLang(l) {
+      lang = l;
+      document.documentElement.dir = l === "ar" ? "rtl" : "ltr";
+      const t = I18N[l];
+      title.textContent = t.title; subtitle.textContent = t.sub; btnStart.textContent = t.start;
+    }
+    function enterQueue() {
+      const t = I18N[lang];
+      btnStart.disabled = true;
+      status.textContent = t.queue;
+      playSlot("start", false);
+      setTimeout(() => {
+        status.textContent = t.intro;
+        setTimeout(() => {
+          menu.style.display = "none";
+          hud.style.display = "flex";
+          playSlot("ambient", true);
+          updateHud();
+        }, 2200);
+      }, 1500);
+    }
+    function move() {
+      steps++;
+      if (steps % 9 === 0 && floor > 1) {
+        floor--;
+        divider.style.display = "flex";
+        divText.textContent = `${I18N[lang].floor} ${floor}`;
+        setTimeout(() => divider.style.display = "none", 900);
+      }
+      if (steps % 13 === 0) {
+        playSlot("chase", false);
+        distLbl.textContent = "لحماز: قريب جداً!";
+      }
+      if (steps >= 34) {
+        jumpscare.style.display = "flex";
+        playSlot("chase", false);
+      }
+      updateHud();
+    }
+    function interact() {
+      if (puzzles < 3) puzzles++;
+      if (floor === 1 && puzzles >= 3) {
+        alert(I18N[lang].exit);
+        location.reload();
+      }
+      updateHud();
+    }
+    function updateHud() {
+      const t = I18N[lang];
+      floorLbl.textContent = `${t.floor}: ${floor}`;
+      puzzleLbl.textContent = `${t.puzzle}: ${puzzles}/3`;
+    }
+  </script>
+</body>
+</html>
